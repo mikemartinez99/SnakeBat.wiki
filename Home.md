@@ -1,4 +1,4 @@
-Welcome to the SnakeBat wiki!
+# SnakeBat Pipeline — Documentation
 
 **Authors:** Mike Martinez M.S. and Megan Graham  
 **Original signal processing code:** Valerie Eddington
@@ -12,7 +12,12 @@ SnakeBat is a Snakemake workflow for calculating root mean square (RMS) acoustic
 1. **Filter** — isolates the bat echolocation frequency band (default 30–70 kHz) using a Butterworth bandpass filter
 2. **Measure** — computes RMS energy in dBFS for every 1-second window of audio, corrected for microphone gain
 3. **Organize** — groups output files by date automatically based on AudioMoth filename conventions
-4. **Collate** — produces per-date summary files with total raw and zero-anchored adjusted RMS energy
+4. **Collate** — produces per-date files with total raw and zero-anchored adjusted RMS energy
+5. **Combine** — flattens each site's per-date files into one CSV, and builds a cross-site table of one row per site per night
+6. **Plot** — draws nightly RMS energy against Julian date, one figure per site
+7. **Report** — concatenates every rule's log into a single ordered run log
+
+All output is written under `results/`.
 
 ---
 
@@ -20,6 +25,9 @@ SnakeBat is a Snakemake workflow for calculating root mean square (RMS) acoustic
 
 | Page | Contents |
 |------|----------|
+| [Installation and Setup](Installation-and-Setup) | Install pixi, set up the environment, run the pipeline, troubleshooting |
+| [Parameters](Parameters) | Every setting in `config.yaml` and `folders.csv`, and how to choose it |
+| [Understanding the Outputs](Understanding-the-Outputs) | Every file the pipeline writes, and what each column means |
 | [Repository Overview](Repository-Overview) | File tree, role of each file, data flow summary |
 | [Signal Processing — `rmsPower()`](Signal-Processing-rmsPower) | Bandpass filter, segment slicing, dBFS math, gain offset |
 | [Signal Processing — `calcTotalRMSE()`](Signal-Processing-calcTotalRMSE) | Date collation, Julian day, totaling across files |
@@ -33,21 +41,22 @@ SnakeBat is a Snakemake workflow for calculating root mean square (RMS) acoustic
 ## Quick Start
 
 ```bash
-# 1. Clone the repo
+# 1. Install pixi (once per computer), then reopen your terminal
+curl -fsSL https://pixi.sh/install.sh | sh
+
+# 2. Clone the repo
 git clone https://github.com/mikemartinez99/SnakeBat
+cd SnakeBat
 
-# 2. Build the conda environment
-conda env create -f env_config/snakeBat.yaml
-conda activate snakeBat
-
-# 3. Install R packages not in conda
-R -e 'install.packages(c("tuneR", "seewave"))'
+# 3. Install the software environment (once per clone)
+pixi install
+pixi run setup-r
+pixi run check
 
 # 4. Edit config.yaml and folders.csv for your data
 
-# 5. Run the pipeline
-nohup snakemake -s Snakefile --cores 2 &
+# 5. Run the pipeline in the background
+nohup pixi run pipeline &
 ```
 
-See [Snakemake Configuration](Snakemake-Configuration) for how to set up `config.yaml` and `folders.csv` before running.
-
+See [Installation and Setup](Installation-and-Setup) for the same steps explained in full, and [Snakemake Configuration](Snakemake-Configuration) for how to set up `config.yaml` and `folders.csv` before running.
