@@ -1,195 +1,186 @@
-# Parameters
+# Snakemake Configuration
 
-Every setting the pipeline exposes, what it does, and how to choose it.
+[← Driver Script](Driver-Script) | [Next: Snakemake Workflow →](Snakemake-Workflow)
 
-All of these live in `config.yaml` except the sample list, which lives in `folders.csv`. These two files are the only ones you edit to run the pipeline on your own data.
+This page covers the three configuration files that control the pipeline: `config.yaml` (parameters), `folders.csv` (samples), and `env_config/snakeBat.yaml` (software environment). These are the only files you need to edit to run the pipeline on your own data.
 
----
-
-## Quick reference
-
-| Parameter | Our default | What it controls |
-|-----------|-------------|------------------|
-| `folders` | `"folders.csv"` | Which file lists the sites to process |
-| `segmentDuration` | `"1"` | Seconds of audio per measurement |
-| `fileType` | `".WAV"` | Which files to look for |
-| `samplingRate` | `192000` | Recorder sampling rate, in Hz |
-| `gainOffset` | `6.3` | Fixed dB correction for recorder gain — **set to `0` for none** |
-| `bwFilterFrom` | `"30000"` | Bottom of the frequency band to keep, in Hz |
-| `bwFilterTo` | `"70000"` | Top of the frequency band to keep, in Hz |
-
-> **Save the file after editing.** An unsaved `config.yaml` is the single most common cause of a run that completes with the wrong settings, because nothing errors — you simply get results computed from the old values.
+> For a parameter-by-parameter reference — what each setting does, how to choose it, and what breaks if it is wrong — see **[Parameters](Parameters)**. For what the pipeline writes, see **[Understanding the Outputs](Understanding-the-Outputs)**.
 
 ---
 
-## `folders`
+## `config.yaml`
+
+**File:** `config.yaml`
 
 ```yaml
 folders: "folders.csv"
-```
-
-The name of the CSV listing which sites to process. Leave this as `"folders.csv"` unless you keep several sample sheets side by side — for example one per field season — in which case point it at the one you want:
-
-```yaml
-folders: "folders_2026_season.csv"
-```
-
-See [folders.csv](#folderscsv) below for the file's format.
-
----
-
-## `segmentDuration`
-
-```yaml
 segmentDuration: "1"
-```
-
-How many seconds of audio go into each RMS measurement. `1` gives one loudness value per second of recording, which is what all the downstream summaries and plots assume.
-
-A 10-minute recording produces 600 measurements at `1`, 60 at `10`, and 6000 at `0.1`.
-
-**When to change it.** Longer segments smooth over short events and produce smaller files; shorter segments resolve individual passes better but multiply the output size and the runtime. If you change it, say so when reporting results — a "total nightly RMS" computed from 10-second segments is not comparable to one computed from 1-second segments.
-
-Any audio left over at the end of a file, shorter than one full segment, is discarded rather than measured on a partial window.
-
----
-
-## `fileType`
-
-```yaml
 fileType: ".WAV"
-```
-
-Which files to look for inside each folder listed in `folders.csv`. Anything not matching is ignored, so stray notes, spreadsheets and `.DS_Store` files are harmless.
-
-This is matched as a pattern, and **it is case sensitive**. AudioMoth writes uppercase `.WAV`. If your recorder writes lowercase `.wav`, change this or the pipeline will report `ERROR: No files found matching pattern`.
-
-Sub-folders are searched too, so a folder containing one directory per night works without flattening it first.
-
----
-
-## `samplingRate`
-
-```yaml
 samplingRate: 192000
-```
-
-Your recorder's sampling rate in Hz. **This must match what the recorder was actually set to in the field.**
-
-It is not read from the file — it is supplied by you and used both to run the band-pass filter and to cut the audio into segments. If it is wrong, the filter band is wrong and every number the pipeline produces is wrong, silently. Nothing will error.
-
-192,000 Hz is the standard AudioMoth setting for bat work. The sampling rate must be at least twice the highest frequency you want to keep, so 192,000 Hz supports a `bwFilterTo` up to 96,000 Hz.
-
----
-
-## `gainOffset`
-
-```yaml
 gainOffset: 6.3
-```
-
-A fixed correction in decibels, added to every measurement after the conversion to dBFS. It compensates for the gain setting on the recorder, so deployments recorded at different gains can be compared on the same scale.
-
-> ### If you do not need a gain adjustment, set this to `0`.
->
-> ```yaml
-> gainOffset: 0
-> ```
->
-> Zero means "add nothing" and leaves the raw dBFS values untouched. **Do not delete the line or leave it blank** — the pipeline reads it as a number and expects one to be there. A blank value becomes `NA` in R, and `NA` added to a measurement makes the measurement `NA`, which then propagates silently into your nightly totals.
-
-The correction is a straight addition, so `6.3` shifts every value up by 6.3 dB and changes nothing about the shape of the data. Only use a non-zero value when you have a calibration figure for the recorder; if you are comparing sites recorded on identical settings, `0` is the honest choice.
-
----
-
-## `bwFilterFrom` and `bwFilterTo`
-
-```yaml
 bwFilterFrom: "30000"
 bwFilterTo: "70000"
 ```
 
-The bottom and top of the frequency band to keep, in Hz. Everything outside this band is removed by a Butterworth band-pass filter before any measurement happens — so wind, insects, road noise and handling sounds are excluded, and what remains is the echolocation range.
+This is the single user-facing control panel for the pipeline. Snakemake reads it at startup and makes every value available as a Python dictionary (`config["key"]`). Values are passed verbatim as command-line arguments to the R script.
 
-**This is the setting with real scientific consequence.** The band decides what counts as a bat. Widening it admits noise and inflates your totals; narrowing it may exclude species whose calls sit outside the window. Our 30–70 kHz default suits the target species in this study.
+### Parameters
 
-Change it deliberately, and record that you did — the values used are printed at the top of every run log and are also visible in the `[1/4]` progress message, so a run is self-documenting.
+| Key | Default | Type | Description |
+|-----|---------|------|-------------|
+| `folders` | `"folders.csv"` | string | Path to the sample manifest CSV. Keep as `"folders.csv"` unless you rename the file. |
+| `segmentDuration` | `"1"` | string (numeric) | Duration of each RMS measurement window in seconds. `"1"` = one measurement per second. |
+| `fileType` | `".WAV"` | string | File extension to search for. Case-sensitive on Linux. Use `".WAV"` for AudioMoth recordings. |
+| `samplingRate` | `192000` | integer | Sample rate of the recordings in Hz. Must match your AudioMoth configuration. |
+| `gainOffset` | `6.3` | float | Microphone gain calibration offset in dB. Added to every dBFS measurement to correct for hardware gain. See your microphone/recorder specification for the correct value. |
+| `bwFilterFrom` | `"30000"` | string (integer) | Lower cutoff of the Butterworth bandpass filter in Hz. |
+| `bwFilterTo` | `"70000"` | string (integer) | Upper cutoff of the Butterworth bandpass filter in Hz. |
 
-Constraints worth knowing:
+### Notes on YAML formatting
 
-- `bwFilterTo` must be below half the `samplingRate`. At 192,000 Hz that ceiling is 96,000 Hz.
-- `bwFilterFrom` must be below `bwFilterTo`.
-- These are Hz, not kHz. 30 kHz is `30000`.
+- `segmentDuration`, `bwFilterFrom`, and `bwFilterTo` are **quoted strings** (`"1"`, `"30000"`) while `samplingRate` and `gainOffset` are bare numbers. YAML allows both; Snakemake passes all values to the shell as strings, so the distinction only matters if you use them in Python inside the `Snakefile` (you do not, here).
+- Do not add trailing spaces or use tabs for indentation — YAML is whitespace-sensitive.
+- After editing, save the file before running Snakemake.
 
----
+### Adjusting for your bat species
 
-## A note on quoting
+The default filter range (30–70 kHz) targets eastern North American bat species. Adjust `bwFilterFrom` and `bwFilterTo` for your study region:
 
-Some values are quoted in `config.yaml` and some are not:
-
-```yaml
-segmentDuration: "1"      # quoted
-samplingRate: 192000      # unquoted
-gainOffset: 6.3           # unquoted
-bwFilterFrom: "30000"     # quoted
-```
-
-This is inconsistent but harmless. Every value is passed to R as a command line argument, which is a string either way, and the R code converts each one with `as.numeric()`. Follow the existing style when editing and you will not run into trouble.
+| Species group | Approximate call range | Suggested filter |
+|---------------|----------------------|-----------------|
+| Big brown bat | 25–50 kHz | `bwFilterFrom: "20000"`, `bwFilterTo: "55000"` |
+| Little brown bat | 40–80 kHz | `bwFilterFrom: "35000"`, `bwFilterTo: "85000"` |
+| Generic North American | 30–70 kHz | Default |
 
 ---
 
 ## `folders.csv`
 
-A two-column, **comma-separated** file listing which sites to process. One line per site or deployment.
+**File:** `folders.csv`
 
 ```
 sample,folder
-AM68_ML_LGE,/Users/you/BatData/PAB_BB_052925_AM68_ML_LGE
-AM78_M_LGE,/Users/you/BatData/PAB_BB_052925_AM78_M_LGE
+test1,/path/to/data/session_1
+test2,/path/to/data/session_2
 ```
 
-| Column | Meaning |
-|--------|---------|
-| `sample` | A short name you choose. It becomes the name of the results folder and the label on the plot, so keep it filename-safe: no spaces, no slashes |
-| `folder` | Full path to the folder of recordings for that site |
+This two-column comma-separated file defines the units of work. Each row is one "sample" — typically one recording device, one deployment site, or one night's session.
 
-Three things break this file, all of them silently:
+### Columns
 
-1. **It must be comma-separated.** Excel's default tab or semicolon export will not be read.
-2. **No stray spaces** before or after a path.
-3. **Every path must exist**, and any external drive must be mounted before you start.
+| Column | Required | Description |
+|--------|----------|-------------|
+| `sample` | Yes | Short identifier for this sample. Used to name output directories and log files. No spaces — use underscores or hyphens. |
+| `folder` | Yes | **Absolute path** to the directory containing `.WAV` files for this sample. Must exist before running. |
 
-Adding a line and re-running processes only the new site. Snakemake sees the existing sites' outputs already exist and leaves them alone.
+### Rules
 
----
+- The file must be **comma-separated** with no extra whitespace before or after values on each line.
+- Headers must be exactly `sample,folder` (lowercase, no spaces).
+- Paths in the `folder` column must be absolute (starting from `/`). Relative paths will fail because Snakemake runs from the project root, not from wherever you are in the terminal.
+- Double slashes in paths (e.g., `//SnakeBat/`) are harmless — most operating systems treat `//` identically to `/`.
+- `.WAV` files can be nested in subdirectories inside `folder` — the pipeline uses `list.files(..., recursive = TRUE)` to find them.
 
-## Where the results go
+### Adding new samples
 
-Not a `config.yaml` setting, but worth knowing: every output lands under `results/`, set by a single variable at the top of the `Snakefile`:
+Simply add a new row:
 
-```python
-RESULTS = "results"
+```
+sample,folder
+site_A,/data/recordings/site_A
+site_B,/data/recordings/site_B
+site_C,/data/recordings/site_C   ← add this
 ```
 
-Change that one string and the whole output tree moves with it. See [Understanding the Outputs](Understanding-the-Outputs).
+Snakemake will automatically detect the new sample and schedule one additional job for it. Previously completed samples will not be rerun (Snakemake checks whether their output directories already exist).
 
 ---
 
-## Plot appearance
+## `env_config/snakeBat.yaml`
 
-The figures produced by `rule plot_site_totals` are tuned by constants at the top of `code/03_plotSiteTotals.R` rather than by `config.yaml`, since they are presentation choices rather than analysis parameters:
+**File:** `env_config/snakeBat.yaml`
 
-| Constant | Default | Controls |
-|----------|---------|----------|
-| `BASE_SIZE` | `20` | Base font size. Raise for posters, lower for slides |
-| `PLOT_WIDTH` / `PLOT_HEIGHT` | `10` / `7` | Output size in inches |
-| `PLOT_DPI` | `300` | Resolution. 300 is print quality |
-| `POINT_FILL` | `"#E8A33D"` | Fill colour of the nightly points |
-| `SMOOTH_COL` | `"#029475"` | Colour of the GAM trend line and its ribbon |
-| `Y_LABEL` | `"RMS Amplitude (V)"` | The y-axis label |
+```yaml
+name: snakeBat
+channels:
+  - conda-forge
+  - bioconda
+  - defaults
 
-The GAM smooth is fitted only when a site has **four or more nights** of data; below that it is skipped and the run log says so, because the fit is not meaningful — and would error outright — on a handful of points.
+dependencies:
+  # Python
+  - python=3.10
+  - snakemake
+  - pandas
+  - numpy<2
+
+  # R
+  - r-base
+  - r-dplyr
+  - r-ggplot2
+  - r-data.table
+  - r-foreach
+  - r-doparallel
+  - r-lubridate
+```
+
+This conda environment file pins the complete software environment for the pipeline. Snakemake's `conda:` directive in `rule calc_RMS_Power` tells Snakemake to activate (or create) this environment before executing the rule's shell command.
+
+### Why this matters
+
+Environment isolation guarantees that the pipeline always runs with the exact packages listed here, regardless of what is installed in the user's base conda environment. This makes results reproducible across different machines and over time.
+
+### Key dependencies
+
+| Package | Layer | Role |
+|---------|-------|------|
+| `python=3.10` | Python | Pinned to avoid breaking API changes in 3.11+ for some bioconda packages |
+| `snakemake` | Python | The workflow engine itself |
+| `pandas` | Python | Used in the `Snakefile` to read `folders.csv` |
+| `numpy<2` | Python | Version cap; NumPy 2.x introduced breaking changes incompatible with some bioconda packages |
+| `r-base` | R | R language runtime |
+| `r-lubridate` | R | `yday()` for Julian date calculation |
+| `r-doparallel`, `r-foreach` | R | Listed but not directly used in the current scripts; available for future parallel constructs |
+
+### Packages NOT in conda
+
+`tuneR` and `seewave` are the two most critical R packages for the pipeline, and neither is available as a conda package on any channel. conda-forge and bioconda have no build at all; the legacy `r` channel ships `r-seewave 2.2.3`, but it declares a dependency on `r-tuner`, which was never published, so it can never be solved.
+
+They therefore have to come from CRAN. If you are using pixi (recommended), this is one command:
+
+```bash
+pixi run setup-r
+```
+
+If you are using the conda environment directly, install them by hand once after activating it:
+
+```bash
+conda activate snakeBat
+R -e 'install.packages(c("tuneR", "seewave"))'
+```
+
+Either way this only needs doing once per environment. If you rebuild the environment, they must be reinstalled.
 
 ---
 
-*Next: [Understanding the Outputs](Understanding-the-Outputs) — what the pipeline writes and what each column means*
+## `pixi.toml` (recommended)
+
+`pixi.toml` supersedes `env_config/snakeBat.yaml` for day-to-day use. It declares the same packages plus a compiler toolchain, and adds named tasks so there is nothing to remember:
+
+| Task | Purpose |
+|------|---------|
+| `pixi run setup-r` | Install the CRAN-only R packages |
+| `pixi run check` | Verify every dependency imports |
+| `pixi run pipeline` | Run the workflow |
+| `pixi run dry-run` | Show what would run |
+| `pixi run unlock` | Clear a stale Snakemake lock |
+
+The advantage over the conda file is `pixi.lock`, which records the exact resolved build of every package rather than a loose version range. Commit it — it is what makes a run reproducible across machines and over time.
+
+`env_config/snakeBat.yaml` stays in the repository regardless, because Snakemake's own `conda:` directive in `rule calc_RMS_Power` refers to it.
+
+See [Installation and Setup](Installation-and-Setup) for the full walkthrough.
+
+---
+
+*Next: [Snakemake Workflow](Snakemake-Workflow)*
